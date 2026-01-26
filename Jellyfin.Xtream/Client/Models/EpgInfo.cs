@@ -39,6 +39,7 @@ public class EpgInfo
     [JsonProperty("start_timestamp")]
     public DateTime Start { get; set; }
 
+    [JsonConverter(typeof(CompactDateTimeConverter))]
     [JsonProperty("start")]
     public DateTime StartLocalTime { get; set; }
 
