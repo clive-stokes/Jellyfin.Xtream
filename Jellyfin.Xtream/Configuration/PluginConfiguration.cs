@@ -65,6 +65,12 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool IsTmdbVodOverride { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets the cache duration in hours for VOD and Series data.
+    /// Default is 24 hours. Set to 0 to disable caching.
+    /// </summary>
+    public int CacheDurationHours { get; set; } = 24;
+
+    /// <summary>
     /// Gets or sets the channels displayed in Live TV.
     /// </summary>
     public SerializableDictionary<int, HashSet<int>> LiveTv { get; set; } = [];

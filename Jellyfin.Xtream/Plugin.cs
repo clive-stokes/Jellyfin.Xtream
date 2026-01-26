@@ -25,6 +25,7 @@ using MediaBrowser.Common.Plugins;
 using MediaBrowser.Model.Plugins;
 using MediaBrowser.Model.Serialization;
 using MediaBrowser.Model.Tasks;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Xtream;
@@ -43,7 +44,8 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     /// <param name="xmlSerializer">Instance of the <see cref="IXmlSerializer"/> interface.</param>
     /// <param name="taskManager">Instance of the <see cref="ITaskManager"/> interface.</param>
     /// <param name="xtreamClient">Instance of the <see cref="IXtreamClient"/> interface.</param>
-    public Plugin(IApplicationPaths applicationPaths, IXmlSerializer xmlSerializer, ITaskManager taskManager, IXtreamClient xtreamClient)
+    /// <param name="memoryCache">Instance of the <see cref="IMemoryCache"/> interface.</param>
+    public Plugin(IApplicationPaths applicationPaths, IXmlSerializer xmlSerializer, ITaskManager taskManager, IXtreamClient xtreamClient, IMemoryCache memoryCache)
         : base(applicationPaths, xmlSerializer)
     {
         _instance = this;
@@ -53,7 +55,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             client.UpdateUserAgent();
         }
 
-        StreamService = new(xtreamClient);
+        StreamService = new(xtreamClient, memoryCache);
         TaskService = new(taskManager);
     }
 
@@ -129,6 +131,11 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         {
             client.UpdateUserAgent();
         }
+
+        // Invalidate VOD and Series caches on configuration update.
+        // - This ensures fresh data after category/stream selection changes.
+        // - This ensures fresh data after credentials change.
+        StreamService.InvalidateCache();
 
         // Force a refresh of TV guide on configuration update.
         // - This will update the TV channels.

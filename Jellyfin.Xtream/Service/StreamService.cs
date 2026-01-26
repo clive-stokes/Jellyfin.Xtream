@@ -27,6 +27,8 @@ using MediaBrowser.Controller.Channels;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Primitives;
 
 namespace Jellyfin.Xtream.Service;
 
@@ -34,7 +36,8 @@ namespace Jellyfin.Xtream.Service;
 /// A service for dealing with stream information.
 /// </summary>
 /// <param name="xtreamClient">Instance of the <see cref="IXtreamClient"/> interface.</param>
-public partial class StreamService(IXtreamClient xtreamClient)
+/// <param name="memoryCache">Instance of the <see cref="IMemoryCache"/> interface.</param>
+public partial class StreamService(IXtreamClient xtreamClient, IMemoryCache memoryCache) : IDisposable
 {
     /// <summary>
     /// The id prefix for VOD category channel items.
@@ -92,6 +95,17 @@ public partial class StreamService(IXtreamClient xtreamClient)
     public const int EpgPrefix = 0x5d774c3f;
 
     private static readonly Regex _tagRegex = TagRegex();
+    private CancellationTokenSource _cacheTokenSource = new();
+
+    /// <summary>
+    /// Invalidates all cached VOD and Series data.
+    /// </summary>
+    public void InvalidateCache()
+    {
+        _cacheTokenSource.Cancel();
+        _cacheTokenSource.Dispose();
+        _cacheTokenSource = new CancellationTokenSource();
+    }
 
     /// <summary>
     /// Parses tags in the name of a stream entry.
@@ -208,8 +222,22 @@ public partial class StreamService(IXtreamClient xtreamClient)
     /// <returns>IAsyncEnumerable{StreamInfo}.</returns>
     public async Task<IEnumerable<Category>> GetVodCategories(CancellationToken cancellationToken)
     {
+        string key = "xtream-vod-categories";
+        if (memoryCache.TryGetValue(key, out IEnumerable<Category>? cached) && cached != null)
+        {
+            return cached;
+        }
+
         List<Category> categories = await xtreamClient.GetVodCategoryAsync(Plugin.Instance.Creds, cancellationToken).ConfigureAwait(false);
-        return categories.Where((Category category) => Plugin.Instance.Configuration.Vod.ContainsKey(category.CategoryId));
+        IEnumerable<Category> result = categories.Where((Category category) => Plugin.Instance.Configuration.Vod.ContainsKey(category.CategoryId));
+        List<Category> materialised = result.ToList();
+
+        var options = new MemoryCacheEntryOptions()
+            .SetAbsoluteExpiration(TimeSpan.FromHours(Plugin.Instance.Configuration.CacheDurationHours))
+            .AddExpirationToken(new CancellationChangeToken(_cacheTokenSource.Token));
+        memoryCache.Set(key, materialised, options);
+
+        return materialised;
     }
 
     /// <summary>
@@ -225,8 +253,22 @@ public partial class StreamService(IXtreamClient xtreamClient)
             return new List<StreamInfo>();
         }
 
+        string key = $"xtream-vod-streams-{categoryId}";
+        if (memoryCache.TryGetValue(key, out IEnumerable<StreamInfo>? cached) && cached != null)
+        {
+            return cached;
+        }
+
         List<StreamInfo> streams = await xtreamClient.GetVodStreamsByCategoryAsync(Plugin.Instance.Creds, categoryId, cancellationToken).ConfigureAwait(false);
-        return streams.Where((StreamInfo stream) => IsConfigured(Plugin.Instance.Configuration.Vod, categoryId, stream.StreamId));
+        IEnumerable<StreamInfo> result = streams.Where((StreamInfo stream) => IsConfigured(Plugin.Instance.Configuration.Vod, categoryId, stream.StreamId));
+        List<StreamInfo> materialised = result.ToList();
+
+        var options = new MemoryCacheEntryOptions()
+            .SetAbsoluteExpiration(TimeSpan.FromHours(Plugin.Instance.Configuration.CacheDurationHours))
+            .AddExpirationToken(new CancellationChangeToken(_cacheTokenSource.Token));
+        memoryCache.Set(key, materialised, options);
+
+        return materialised;
     }
 
     /// <summary>
@@ -236,8 +278,22 @@ public partial class StreamService(IXtreamClient xtreamClient)
     /// <returns>IAsyncEnumerable{StreamInfo}.</returns>
     public async Task<IEnumerable<Category>> GetSeriesCategories(CancellationToken cancellationToken)
     {
+        string key = "xtream-series-categories";
+        if (memoryCache.TryGetValue(key, out IEnumerable<Category>? cached) && cached != null)
+        {
+            return cached;
+        }
+
         List<Category> categories = await xtreamClient.GetSeriesCategoryAsync(Plugin.Instance.Creds, cancellationToken).ConfigureAwait(false);
-        return categories.Where((Category category) => Plugin.Instance.Configuration.Series.ContainsKey(category.CategoryId));
+        IEnumerable<Category> result = categories.Where((Category category) => Plugin.Instance.Configuration.Series.ContainsKey(category.CategoryId));
+        List<Category> materialised = result.ToList();
+
+        var options = new MemoryCacheEntryOptions()
+            .SetAbsoluteExpiration(TimeSpan.FromHours(Plugin.Instance.Configuration.CacheDurationHours))
+            .AddExpirationToken(new CancellationChangeToken(_cacheTokenSource.Token));
+        memoryCache.Set(key, materialised, options);
+
+        return materialised;
     }
 
     /// <summary>
@@ -253,8 +309,22 @@ public partial class StreamService(IXtreamClient xtreamClient)
             return new List<Series>();
         }
 
+        string key = $"xtream-series-{categoryId}";
+        if (memoryCache.TryGetValue(key, out IEnumerable<Series>? cached) && cached != null)
+        {
+            return cached;
+        }
+
         List<Series> series = await xtreamClient.GetSeriesByCategoryAsync(Plugin.Instance.Creds, categoryId, cancellationToken).ConfigureAwait(false);
-        return series.Where((Series series) => IsConfigured(Plugin.Instance.Configuration.Series, series.CategoryId, series.SeriesId));
+        IEnumerable<Series> result = series.Where((Series series) => IsConfigured(Plugin.Instance.Configuration.Series, series.CategoryId, series.SeriesId));
+        List<Series> materialised = result.ToList();
+
+        var options = new MemoryCacheEntryOptions()
+            .SetAbsoluteExpiration(TimeSpan.FromHours(Plugin.Instance.Configuration.CacheDurationHours))
+            .AddExpirationToken(new CancellationChangeToken(_cacheTokenSource.Token));
+        memoryCache.Set(key, materialised, options);
+
+        return materialised;
     }
 
     /// <summary>
@@ -265,6 +335,12 @@ public partial class StreamService(IXtreamClient xtreamClient)
     /// <returns>IAsyncEnumerable{StreamInfo}.</returns>
     public async Task<IEnumerable<Tuple<SeriesStreamInfo, int>>> GetSeasons(int seriesId, CancellationToken cancellationToken)
     {
+        string key = $"xtream-seasons-{seriesId}";
+        if (memoryCache.TryGetValue(key, out IEnumerable<Tuple<SeriesStreamInfo, int>>? cached) && cached != null)
+        {
+            return cached;
+        }
+
         SeriesStreamInfo series = await xtreamClient.GetSeriesStreamsBySeriesAsync(Plugin.Instance.Creds, seriesId, cancellationToken).ConfigureAwait(false);
         int categoryId = series.Info.CategoryId;
         if (!IsConfigured(Plugin.Instance.Configuration.Series, categoryId, seriesId))
@@ -272,7 +348,15 @@ public partial class StreamService(IXtreamClient xtreamClient)
             return new List<Tuple<SeriesStreamInfo, int>>();
         }
 
-        return series.Episodes.Keys.Select((int seasonId) => new Tuple<SeriesStreamInfo, int>(series, seasonId));
+        IEnumerable<Tuple<SeriesStreamInfo, int>> result = series.Episodes.Keys.Select((int seasonId) => new Tuple<SeriesStreamInfo, int>(series, seasonId));
+        List<Tuple<SeriesStreamInfo, int>> materialised = result.ToList();
+
+        var options = new MemoryCacheEntryOptions()
+            .SetAbsoluteExpiration(TimeSpan.FromHours(Plugin.Instance.Configuration.CacheDurationHours))
+            .AddExpirationToken(new CancellationChangeToken(_cacheTokenSource.Token));
+        memoryCache.Set(key, materialised, options);
+
+        return materialised;
     }
 
     /// <summary>
@@ -284,9 +368,23 @@ public partial class StreamService(IXtreamClient xtreamClient)
     /// <returns>IAsyncEnumerable{StreamInfo}.</returns>
     public async Task<IEnumerable<Tuple<SeriesStreamInfo, Season?, Episode>>> GetEpisodes(int seriesId, int seasonId, CancellationToken cancellationToken)
     {
+        string key = $"xtream-episodes-{seriesId}-{seasonId}";
+        if (memoryCache.TryGetValue(key, out IEnumerable<Tuple<SeriesStreamInfo, Season?, Episode>>? cached) && cached != null)
+        {
+            return cached;
+        }
+
         SeriesStreamInfo series = await xtreamClient.GetSeriesStreamsBySeriesAsync(Plugin.Instance.Creds, seriesId, cancellationToken).ConfigureAwait(false);
         Season? season = series.Seasons.FirstOrDefault(s => s.SeasonId == seasonId);
-        return series.Episodes[seasonId].Select((Episode episode) => new Tuple<SeriesStreamInfo, Season?, Episode>(series, season, episode));
+        IEnumerable<Tuple<SeriesStreamInfo, Season?, Episode>> result = series.Episodes[seasonId].Select((Episode episode) => new Tuple<SeriesStreamInfo, Season?, Episode>(series, season, episode));
+        List<Tuple<SeriesStreamInfo, Season?, Episode>> materialised = result.ToList();
+
+        var options = new MemoryCacheEntryOptions()
+            .SetAbsoluteExpiration(TimeSpan.FromHours(Plugin.Instance.Configuration.CacheDurationHours))
+            .AddExpirationToken(new CancellationChangeToken(_cacheTokenSource.Token));
+        memoryCache.Set(key, materialised, options);
+
+        return materialised;
     }
 
     private static void StoreBytes(byte[] dst, int offset, int i)
@@ -442,6 +540,28 @@ public partial class StreamService(IXtreamClient xtreamClient)
             SupportsDirectStream = true,
             SupportsProbing = true,
         };
+    }
+
+    /// <summary>
+    /// Disposes the StreamService and releases resources.
+    /// </summary>
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// Disposes the StreamService and releases resources.
+    /// </summary>
+    /// <param name="disposing">Whether to dispose managed resources.</param>
+    protected virtual void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _cacheTokenSource?.Cancel();
+            _cacheTokenSource?.Dispose();
+        }
     }
 
     [GeneratedRegex(@"\[([^\]]+)\]|\|([^\|]+)\|")]
