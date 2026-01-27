@@ -71,6 +71,13 @@ public class PluginConfiguration : BasePluginConfiguration
     public int CacheDurationHours { get; set; } = 24;
 
     /// <summary>
+    /// Gets or sets a value indicating whether stream URLs are obfuscated
+    /// by proxying through Jellyfin. When enabled, Xtream provider credentials
+    /// are never exposed to clients. Default is true.
+    /// </summary>
+    public bool EnableStreamObfuscation { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets the channels displayed in Live TV.
     /// </summary>
     public SerializableDictionary<int, HashSet<int>> LiveTv { get; set; } = [];

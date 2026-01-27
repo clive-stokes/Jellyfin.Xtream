@@ -17,12 +17,14 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Net;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Xtream.Client;
 using Jellyfin.Xtream.Client.Models;
 using Jellyfin.Xtream.Configuration;
+using MediaBrowser.Controller;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
@@ -35,9 +37,10 @@ namespace Jellyfin.Xtream.Service;
 /// <summary>
 /// A service for dealing with stream information.
 /// </summary>
+/// <param name="appHost">Instance of the <see cref="IServerApplicationHost"/> interface.</param>
 /// <param name="xtreamClient">Instance of the <see cref="IXtreamClient"/> interface.</param>
 /// <param name="memoryCache">Instance of the <see cref="IMemoryCache"/> interface.</param>
-public partial class StreamService(IXtreamClient xtreamClient, IMemoryCache memoryCache) : IDisposable
+public partial class StreamService(IServerApplicationHost appHost, IXtreamClient xtreamClient, IMemoryCache memoryCache) : IDisposable
 {
     /// <summary>
     /// The id prefix for VOD category channel items.
@@ -478,22 +481,62 @@ public partial class StreamService(IXtreamClient xtreamClient, IMemoryCache memo
         }
 
         PluginConfiguration config = Plugin.Instance.Configuration;
-        string uri = $"{config.BaseUrl}{prefix}/{config.Username}/{config.Password}/{id}";
-        if (!string.IsNullOrEmpty(extension))
-        {
-            uri += $".{extension}";
-        }
+        string uri;
+        string? encoderUri = null;
 
+        // Build the direct upstream URL (with credentials) — used as the default
+        // and also as EncoderPath for server-side FFmpeg when obfuscation is on.
+        string directUri;
         if (type == StreamType.CatchUp)
         {
             string? startString = start?.ToString("yyyy'-'MM'-'dd':'HH'-'mm", CultureInfo.InvariantCulture);
-            uri = $"{config.BaseUrl}/streaming/timeshift.php?username={config.Username}&password={config.Password}&stream={id}&start={startString}&duration={durationMinutes}";
+            directUri = $"{config.BaseUrl}/streaming/timeshift.php?username={config.Username}&password={config.Password}&stream={id}&start={startString}&duration={durationMinutes}";
+        }
+        else
+        {
+            directUri = $"{config.BaseUrl}{prefix}/{config.Username}/{config.Password}/{id}";
+            if (!string.IsNullOrEmpty(extension))
+            {
+                directUri += $".{extension}";
+            }
+        }
+
+        if (config.EnableStreamObfuscation && type != StreamType.Live)
+        {
+            // Local proxy URL for FFmpeg (server-side transcoding, no credentials).
+            string localUrl = appHost.GetApiUrlForLocalAccess();
+
+            string proxyPath;
+            if (type == StreamType.CatchUp)
+            {
+                string? startString = start?.ToString("yyyy'-'MM'-'dd':'HH'-'mm", CultureInfo.InvariantCulture);
+                proxyPath = $"/StreamProxy/Stream/catchup/{id}?start={startString}&duration={durationMinutes}";
+            }
+            else
+            {
+                string typePath = type == StreamType.Vod ? "movie" : "series";
+                proxyPath = $"/StreamProxy/Stream/{typePath}/{id}";
+                if (!string.IsNullOrEmpty(extension))
+                {
+                    proxyPath += $".{extension}";
+                }
+            }
+
+            // Relative path — clients resolve against their current connection URL,
+            // so it works on both jellyfin.nasgnolia.uk and jelly.nasgnolia.uk.
+            uri = proxyPath;
+            encoderUri = localUrl + proxyPath;
+        }
+        else
+        {
+            uri = directUri;
         }
 
         bool isLive = type == StreamType.Live;
         return new MediaSourceInfo()
         {
             Container = extension,
+            EncoderPath = encoderUri,
             EncoderProtocol = MediaProtocol.Http,
             Id = ToGuid(MediaSourcePrefix, (int)type, id, 0).ToString(),
             IsInfiniteStream = isLive,

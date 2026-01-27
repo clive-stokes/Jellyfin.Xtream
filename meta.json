@@ -5,8 +5,8 @@
   "overview": "Stream content from an Xtream-compatible server with 24-hour caching and EPG datetime fix.",
   "owner": "Kevinjil",
   "category": "LiveTV",
-  "version": "0.8.1.1",
-  "changelog": "NASgnolia Custom Build:\n- Add 24-hour caching for VOD and Series data to reduce API calls\n- Fix EPG datetime parsing for compact format (YYYYMMDDHHmmss)\n- Add CacheDurationHours configuration option (default: 24 hours)\n- Improve performance for large VOD/Series libraries",
+  "version": "0.8.1.3",
+  "changelog": "NASgnolia Custom Build:\n- Fix stream obfuscation: use HTTP proxy controller instead of circular buffer\n- Token-based URL mapping hides Xtream credentials from all clients\n- Add EnableStreamObfuscation configuration option (default: true)\n- Add 24-hour caching for VOD and Series data to reduce API calls\n- Fix EPG datetime parsing for compact format (YYYYMMDDHHmmss)\n- Add CacheDurationHours configuration option (default: 24 hours)\n- Improve performance for large VOD/Series libraries",
   "targetAbi": "10.11.0.0",
   "timestamp": "2026-01-26T00:00:00Z"
 }
