@@ -1,9 +1,24 @@
-# Jellyfin.Xtream
+# Jellyfin.Xtream (Fork)
 ![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/Kevinjil/Jellyfin.Xtream/total)
 ![GitHub Downloads (all assets, latest release)](https://img.shields.io/github/downloads/Kevinjil/Jellyfin.Xtream/latest/total)
 ![GitHub commits since latest release](https://img.shields.io/github/commits-since/Kevinjil/Jellyfin.Xtream/latest)
 ![Dynamic YAML Badge](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FKevinjil%2FJellyfin.Xtream%2Frefs%2Fheads%2Fmaster%2Fbuild.yaml&query=targetAbi&label=Jellyfin%20ABI)
 ![Dynamic YAML Badge](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FKevinjil%2FJellyfin.Xtream%2Frefs%2Fheads%2Fmaster%2Fbuild.yaml&query=framework&label=.NET%20framework)
+
+> **This is a fork of [Kevinjil/Jellyfin.Xtream](https://github.com/Kevinjil/Jellyfin.Xtream) with the following changes:**
+>
+> ### Fork Changes
+>
+> **24-Hour VOD & Series Caching** (`feature/vod-series-24h-caching`)
+> - VOD and Series channel data is cached for 24 hours using `IMemoryCache`, significantly reducing API calls to the Xtream provider and improving library browsing performance.
+> - Added `CompactDateTimeConverter` to handle non-standard datetime formats in EPG data that caused parsing failures.
+>
+> **Stream URL Obfuscation** (`feature/stream-obfuscation`)
+> - Addresses the [known credential exposure issue](#loss-of-confidentiality) by proxying VOD, Series, and Catchup stream URLs through a local HTTP controller (`/StreamProxy/Stream/...`).
+> - Xtream credentials are never stored in `library.db` or exposed via the Jellyfin API — they are injected server-side at playback time.
+> - Uses relative paths for client-facing URLs, ensuring compatibility with both Tailscale and Cloudflare tunnel access.
+> - FFmpeg transcoding is supported via a local `EncoderPath` that bypasses authentication.
+> - Enabled by default via the `EnableStreamObfuscation` plugin configuration option.
 
 The Jellyfin.Xtream plugin can be used to integrate the content provided by an [Xtream-compatible API](https://xtream-ui.org/api-xtreamui-xtreamcode/) in your [Jellyfin](https://jellyfin.org/) instance.
 
